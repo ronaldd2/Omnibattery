@@ -191,19 +191,21 @@ class ZinvoltCloudDriver(BatteryDriver):
             self._discharge_threshold = state.configured_max_discharge_power
 
     @classmethod
-    async def probe(cls, email: str, password: str) -> Optional[dict[str, str]]:
+    async def probe(cls, email: str, password: str) -> Optional[list[dict[str, str]]]:
         client = ZinvoltClient()
         try:
             await client.login(email, password)
             batteries = await client.get_batteries()
-            if not batteries:
-                return None
-            battery = batteries[0]
-            return {
-                "battery_id": battery.identifier,
-                "serial_number": battery.serial_number,
-            }
-        except (ZinvoltAuthenticationError, ZinvoltError):
+            return [
+                {
+                    "battery_id": battery.identifier,
+                    "serial_number": battery.serial_number,
+                    "name": battery.name,
+                }
+                for battery in batteries
+            ]
+        except (ZinvoltAuthenticationError, ZinvoltError) as err:
+            _LOGGER.warning("Unable to discover Zinvolt batteries: %s", err)
             return None
         finally:
             await client.close()

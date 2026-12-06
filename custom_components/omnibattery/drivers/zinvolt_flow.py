@@ -25,7 +25,7 @@ STEP_RECONFIGURE = "reconfigure_battery_zinvolt"
 _PASSWORD = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
 
 
-async def _probe(email: str, password: str) -> dict[str, str] | None:
+async def _probe(email: str, password: str) -> list[dict[str, str]] | None:
     from .zinvolt import ZinvoltCloudDriver
 
     return await ZinvoltCloudDriver.probe(email, password)
@@ -36,18 +36,62 @@ async def _connection(flow, user_input: dict[str, Any] | None, ctx: SetupContext
     battery_num = flow.battery_index + 1
 
     if user_input is not None:
-        account = await _probe(user_input[CONF_USERNAME], user_input[CONF_PASSWORD])
-        if account:
-            return {
-                CONF_NAME: user_input[CONF_NAME],
-                CONF_USERNAME: user_input[CONF_USERNAME],
-                CONF_PASSWORD: user_input[CONF_PASSWORD],
-                "brand": "zinvolt",
-                "zinvolt_battery_id": account["battery_id"],
-                "zinvolt_serial_number": account["serial_number"],
-                "host": ctx.battery.get("host") if ctx.battery else uuid.uuid4().hex,
+        batteries = await _probe(user_input[CONF_USERNAME], user_input[CONF_PASSWORD])
+        if batteries:
+            current = ctx.battery if ctx.battery and ctx.battery.get("brand") == "zinvolt" else None
+            stored_id = current.get("zinvolt_battery_id") if current else None
+            retained = (ctx.entry.data.get("batteries", []) if ctx.entry else [])[
+                :flow.config_data["num_batteries"]
+            ]
+            used = {
+                battery.get("zinvolt_battery_id")
+                for index, battery in enumerate(retained)
+                if index > flow.battery_index and battery.get("brand") == "zinvolt"
             }
-        errors["base"] = "cannot_connect"
+            used.update(battery.get("zinvolt_battery_id") for battery in flow.battery_configs)
+            pending = getattr(flow, "_discovered_batteries", [])
+            if stored_id:
+                selected = next((battery for battery in batteries if battery["battery_id"] == stored_id), None)
+                if selected is None:
+                    errors["base"] = "zinvolt_battery_missing"
+                elif stored_id in used:
+                    errors["base"] = "zinvolt_duplicate_battery"
+            else:
+                selected = next((battery for battery in batteries if battery["battery_id"] not in used), None)
+                if selected is None:
+                    errors["base"] = "zinvolt_no_unused_battery"
+
+            if selected is not None and not errors:
+                pending = [battery for battery in pending if battery["zinvolt_battery_id"] != selected["battery_id"]]
+                reserved = used | {selected["battery_id"]} | {
+                    battery["zinvolt_battery_id"] for battery in pending
+                }
+                additional = []
+                for battery in batteries:
+                    if battery["battery_id"] in reserved:
+                        continue
+                    reserved.add(battery["battery_id"])
+                    additional.append({
+                        CONF_NAME: battery["name"] or f"Zinvolt {battery['serial_number']}",
+                        CONF_USERNAME: user_input[CONF_USERNAME],
+                        CONF_PASSWORD: user_input[CONF_PASSWORD],
+                        "brand": "zinvolt",
+                        "zinvolt_battery_id": battery["battery_id"],
+                        "zinvolt_serial_number": battery["serial_number"],
+                        "host": uuid.uuid4().hex,
+                    })
+                flow._discovered_batteries = pending + additional
+                return {
+                    CONF_NAME: user_input[CONF_NAME],
+                    CONF_USERNAME: user_input[CONF_USERNAME],
+                    CONF_PASSWORD: user_input[CONF_PASSWORD],
+                    "brand": "zinvolt",
+                    "zinvolt_battery_id": selected["battery_id"],
+                    "zinvolt_serial_number": selected["serial_number"],
+                    "host": current.get("host") if current else uuid.uuid4().hex,
+                }
+        else:
+            errors["base"] = "cannot_connect"
 
     defaults = ctx.battery or {}
     if ctx.kind is FlowKind.OPTIONS:
@@ -76,7 +120,14 @@ async def _reconfigure(flow, user_input: dict[str, Any] | None, ctx: SetupContex
     battery_num = flow.battery_index + 1
 
     if user_input is not None:
-        account = await _probe(user_input[CONF_USERNAME], user_input[CONF_PASSWORD])
+        batteries = await _probe(user_input[CONF_USERNAME], user_input[CONF_PASSWORD])
+        if batteries:
+            account = next(
+                (battery for battery in batteries if battery["battery_id"] == current.get("zinvolt_battery_id")),
+                None,
+            )
+        else:
+            account = None
         if account:
             return {
                 CONF_NAME: user_input[CONF_NAME],
@@ -87,7 +138,7 @@ async def _reconfigure(flow, user_input: dict[str, Any] | None, ctx: SetupContex
                 "zinvolt_serial_number": account["serial_number"],
                 "host": current.get("host", uuid.uuid4().hex),
             }
-        errors["base"] = "cannot_connect"
+        errors["base"] = "zinvolt_battery_missing" if batteries else "cannot_connect"
 
     schema = {
         vol.Required(CONF_NAME, default=current.get(CONF_NAME, f"Zinvolt {battery_num}")): str,

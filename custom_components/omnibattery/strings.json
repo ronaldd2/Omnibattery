@@ -910,6 +910,10 @@
     "error": {
       "invalid_mac": "That does not look like a MAC address. Six pairs of hexadecimal digits are expected, for example dc:04:5a:14:6b:33.",
       "cannot_connect": "Cannot connect to the battery. Check the IP address and that the battery is accessible on the network.",
+      "zinvolt_battery_missing": "The configured Zinvolt battery was not found on this account. Check the account and battery.",
+      "zinvolt_duplicate_battery": "This Zinvolt battery is already configured in another slot.",
+      "zinvolt_no_unused_battery": "All Zinvolt batteries on this account are already configured.",
+      "zinvolt_too_many_batteries": "The discovered batteries exceed Omnibattery's ten-battery limit.",
       "hoymiles_no_power_ctrl": "This MQTT device ID publishes telemetry but no power control. In a paired Hoymiles system only the master can be controlled: add the master's device ID once, not the slave.",
       "indevolt_http_digest": "The battery asks for a password: its local API is set to HTTP Digest. Select HTTP in the Indevolt app and try again.",
       "no_battery": "Inverter reached, but it reports no battery. Check that the LUNA2000 is attached and the Modbus slave ID points at the inverter.",
@@ -1632,6 +1636,10 @@
     "error": {
       "invalid_mac": "That does not look like a MAC address. Six pairs of hexadecimal digits are expected, for example dc:04:5a:14:6b:33.",
       "cannot_connect": "Cannot connect to the battery. Check the IP address and that the battery is accessible on the network.",
+      "zinvolt_battery_missing": "The configured Zinvolt battery was not found on this account. Check the account and battery.",
+      "zinvolt_duplicate_battery": "This Zinvolt battery is already configured in another slot.",
+      "zinvolt_no_unused_battery": "All Zinvolt batteries on this account are already configured.",
+      "zinvolt_too_many_batteries": "The discovered batteries exceed Omnibattery's ten-battery limit.",
       "hoymiles_no_power_ctrl": "This MQTT device ID publishes telemetry but no power control. In a paired Hoymiles system only the master can be controlled: add the master's device ID once, not the slave.",
       "indevolt_http_digest": "The battery asks for a password: its local API is set to HTTP Digest. Select HTTP in the Indevolt app and try again.",
       "no_battery": "Inverter reached, but it reports no battery. Check that the LUNA2000 is attached and the Modbus slave ID points at the inverter.",

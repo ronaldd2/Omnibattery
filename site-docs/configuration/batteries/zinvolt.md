@@ -8,6 +8,14 @@ Zinvolt Power uses the Zinvolt cloud API to report battery state and apply charg
 - Use the same account that owns the Zinvolt battery.
 - Allow the integration to poll every five seconds.
 
+When adding or editing a Zinvolt battery in Omnibattery's battery options, all
+other batteries on the account are discovered and added as separate battery
+slots. You will be asked to confirm limits and, where required, a phase for each
+one. Existing slots keep their Zinvolt battery ID and settings, regardless of
+the order returned by the cloud. The integration supports at most ten batteries
+in total. Credential reconfiguration alone does not add new slots; use the
+battery options to discover additional devices.
+
 ## What it reports
 
 The driver reports state of charge, photovoltaic power and battery power estimated from the API's `power_socket_output`. Positive battery power means charging; negative means discharging. Inverter state is inferred from this power reading rather than reported by the device.

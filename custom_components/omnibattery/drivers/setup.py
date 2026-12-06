@@ -40,7 +40,7 @@ from homeassistant.helpers.selector import (
     NumberSelectorMode,
 )
 
-from ..const import CONF_DC_PV_CONNECTED, DOMAIN
+from ..const import CONF_DC_PV_CONNECTED, DOMAIN, MAX_BATTERIES
 
 # Ceiling used by the default ``power_ceilings``.
 _DEFAULT_CEILING_W = 2500
@@ -179,6 +179,25 @@ def work_dict(flow: Any, brand_key: str, *, reset: bool = False) -> dict:
     if reset or brand_key not in store:
         store[brand_key] = {}
     return store[brand_key]
+
+
+def next_discovered_battery(flow: Any) -> bool:
+    """Append one discovered battery after the explicitly configured slots."""
+    pending = getattr(flow, "_discovered_batteries", [])
+    if not pending:
+        return False
+    flow._current_battery_data = pending.pop(0)
+    flow._discovered_battery_index = flow.battery_index
+    flow.config_data["num_batteries"] += 1
+    return True
+
+
+def discovered_batteries_exceed_limit(flow: Any) -> bool:
+    """Check the final slot count after explicitly configured slots are complete."""
+    return (
+        flow.config_data.get("num_batteries", 1) + len(getattr(flow, "_discovered_batteries", []))
+        > MAX_BATTERIES
+    )
 
 
 def live_coordinator(flow: Any, entry: ConfigEntry | None, index: int) -> Any | None:

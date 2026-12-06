@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import asyncio
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 import voluptuous as vol
@@ -39,6 +40,7 @@ from homeassistant.helpers.storage import Store
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.omnibattery.config_backup import BACKUP_KEY
+from custom_components.omnibattery.drivers import zinvolt_flow
 from tests.flow_harness import (  # noqa: F401  (fixtures are used by name)
     CASES,
     DOMAIN,
@@ -61,6 +63,69 @@ def seq(*inputs):
     """A ``drive`` input that answers successive visits of one step with ``inputs``."""
     queue = list(inputs)
     return lambda _result: queue.pop(0)
+
+
+@pytest.mark.asyncio
+async def test_zinvolt_account_discovery_creates_separate_slots(flow_env, monkeypatch):
+    monkeypatch.setattr(zinvolt_flow, "_probe", AsyncMock(return_value=[
+        {"battery_id": "id-1", "serial_number": "serial-1", "name": "First"},
+        {"battery_id": "id-2", "serial_number": "serial-2", "name": "Second"},
+    ]))
+    manager = flow_env.hass.config_entries.flow
+    result = await manager.async_init(DOMAIN, context={"source": SOURCE_USER})
+    result, steps = await drive(flow_env.hass, manager, result, {
+        "user": dict(SYSTEM_INPUT),
+        "batteries": {"num_batteries": 1},
+        "battery_brand": {"brand": "zinvolt"},
+        "battery_connection_zinvolt": {
+            "name": "First", "username": "test@example.com", "password": "test",
+        },
+        "battery_limits": seq(
+            {"max_charge_power": 1000}, {"max_charge_power": 1500},
+        ),
+    })
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY, (steps, result)
+    batteries = result["data"]["batteries"]
+    assert [battery["zinvolt_battery_id"] for battery in batteries] == ["id-1", "id-2"]
+    assert [battery["max_charge_power"] for battery in batteries] == [1000, 1500]
+    assert batteries[0]["host"] != batteries[1]["host"]
+    assert steps.count("battery_limits") == 2
+
+
+@pytest.mark.asyncio
+async def test_zinvolt_options_adds_discovered_battery_without_replacing_existing(flow_env, monkeypatch):
+    monkeypatch.setattr(zinvolt_flow, "_probe", AsyncMock(return_value=[
+        {"battery_id": "id-1", "serial_number": "serial-1", "name": "First"},
+        {"battery_id": "id-2", "serial_number": "serial-2", "name": "Second"},
+    ]))
+    existing = {
+        "brand": "zinvolt", "name": "Second", "username": "test@example.com",
+        "password": "test", "host": "existing-host", "zinvolt_battery_id": "id-2",
+        "zinvolt_serial_number": "serial-2", "max_charge_power": 800,
+        "max_discharge_power": 900, "min_soc": 10, "max_soc": 95,
+        "charge_hysteresis_percent": 5,
+    }
+    entry = flow_env.make_entry([existing])
+    manager = flow_env.hass.config_entries.options
+    result = await manager.async_init(entry.entry_id)
+    result, steps = await drive(flow_env.hass, manager, result, {
+        "init": "batteries",
+        "battery_count": {"num_batteries": 1},
+        "battery_brand": {"brand": "zinvolt"},
+        "battery_connection_zinvolt": {
+            "name": "Second", "username": "test@example.com", "password": "test",
+        },
+        "battery_limits": seq({}, {"max_charge_power": 1500}),
+    })
+    await flow_env.hass.async_block_till_done()
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY, (steps, result)
+    batteries = entry.data["batteries"]
+    assert [battery["zinvolt_battery_id"] for battery in batteries] == ["id-2", "id-1"]
+    assert batteries[0]["host"] == "existing-host"
+    assert batteries[0]["max_charge_power"] == 800
+    assert batteries[1]["max_charge_power"] == 1500
 
 
 # --------------------------------------------------------------------------- helpers

@@ -148,8 +148,10 @@ from .drivers.setup import (
     FlowKind,
     ReplacesBattery,
     SetupContext,
+    discovered_batteries_exceed_limit,
     is_flow_result,
     live_coordinator,
+    next_discovered_battery,
     work_dict,
 )
 from .pricing.nordpool import is_official_nordpool_sensor
@@ -1179,6 +1181,8 @@ def _flow_kind(flow) -> FlowKind:
 
 
 def _stored_battery(flow, entry) -> dict | None:
+    if getattr(flow, "_discovered_battery_index", None) == flow.battery_index:
+        return None
     if entry is None:
         return None
     batteries = entry.data.get("batteries", [])
@@ -1223,7 +1227,10 @@ def _setup_context(flow, brand: str) -> SetupContext:
         kind=kind,
         battery=_stored_battery(flow, entry),
         entry=entry,
-        coordinator=live_coordinator(flow, entry, flow.battery_index),
+        coordinator=(
+            None if getattr(flow, "_discovered_battery_index", None) == flow.battery_index
+            else live_coordinator(flow, entry, flow.battery_index)
+        ),
         work=work_dict(flow, brand),
     )
 
@@ -1694,6 +1701,11 @@ class MarstekVenusConfigFlow(
                 errors[CONF_BATTERY_PHASE] = "battery_phase_required"
             if mac_error := _validate_mac_tracking(user_input):
                 errors[CONF_MAC] = mac_error
+            if (
+                self.battery_index + 1 >= self.config_data["num_batteries"]
+                and discovered_batteries_exceed_limit(self)
+            ):
+                errors["base"] = "zinvolt_too_many_batteries"
             if errors:
                 user_input = None
             else:
@@ -1719,6 +1731,8 @@ class MarstekVenusConfigFlow(
                 self.battery_index += 1
 
                 if self.battery_index >= self.config_data["num_batteries"]:
+                    if next_discovered_battery(self):
+                        return await self.async_step_battery_limits()
                     self.config_data["batteries"] = self.battery_configs
                     return await self.async_step_time_slots()
                 return await self.async_step_battery_brand()
@@ -1762,7 +1776,11 @@ class MarstekVenusConfigFlow(
             step_id="battery_limits",
             data_schema=vol.Schema(_schema),
             errors=errors or None,
-            description_placeholders={"battery_num": str(battery_num)},
+            description_placeholders={"battery_num": (
+                f"{battery_num} ({self._current_battery_data['zinvolt_serial_number']})"
+                if brand == "zinvolt" and self._current_battery_data.get("zinvolt_serial_number")
+                else str(battery_num)
+            )},
         )
 
     async def async_step_time_slots(
@@ -2852,10 +2870,17 @@ class OptionsFlowHandler(_DynamicPricingSteps, OptionsFlow):
                 ):
                     errors[CONF_MAC] = mac_error
                     user_input = None
+                if (
+                    user_input is not None
+                    and self.battery_index + 1 >= self.config_data.get("num_batteries", 1)
+                    and discovered_batteries_exceed_limit(self)
+                ):
+                    errors["base"] = "zinvolt_too_many_batteries"
+                    user_input = None
 
             if user_input is not None:
                 # Start from existing battery config to preserve persisted keys not in this form.
-                if self.battery_index < len(current_batteries):
+                if ctx.battery is not None:
                     merged = dict(current_batteries[self.battery_index])
                     merged.update(self._current_battery_data)
                 else:
@@ -2888,11 +2913,13 @@ class OptionsFlowHandler(_DynamicPricingSteps, OptionsFlow):
 
                 num_batteries = self.config_data.get("num_batteries", 1)
                 if self.battery_index >= num_batteries:
+                    if next_discovered_battery(self):
+                        return await self.async_step_battery_limits()
                     self.config_data["batteries"] = self.battery_configs
                     return await self._save_and_finish()
                 return await self.async_step_battery_brand()
 
-            if self.battery_index < len(current_batteries):
+            if ctx.battery is not None:
                 current_battery = dict(current_batteries[self.battery_index])
                 current_battery.update(self._current_battery_data)
                 live = _live_limits(ctx, brand)
@@ -2966,7 +2993,11 @@ class OptionsFlowHandler(_DynamicPricingSteps, OptionsFlow):
             step_id="battery_limits",
             data_schema=vol.Schema(_schema),
             errors=errors or None,
-            description_placeholders={"battery_num": str(battery_num)},
+            description_placeholders={"battery_num": (
+                f"{battery_num} ({self._current_battery_data['zinvolt_serial_number']})"
+                if brand == "zinvolt" and self._current_battery_data.get("zinvolt_serial_number")
+                else str(battery_num)
+            )},
         )
 
     async def async_step_time_slots(self, user_input: dict[str, Any] | None = None) -> FlowResult:
