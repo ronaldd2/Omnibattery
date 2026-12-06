@@ -2829,6 +2829,17 @@
       }
     },
     "select": {
+      "zinvolt_mode": {
+        "name": "Zinvolt Mode",
+        "state": {
+          "dynamic": "Dynamic",
+          "self_use": "Self-use",
+          "fast_discharge": "Fast discharge",
+          "fast_charge": "Fast charge",
+          "connected_solar_panels": "Connected solar panels",
+          "automatic": "Automatic"
+        }
+      },
       "force_mode": {
         "name": "Force Mode"
       },

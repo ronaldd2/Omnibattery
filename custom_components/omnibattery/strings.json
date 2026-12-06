@@ -213,6 +213,12 @@
         "data": {"name": "Name", "host": "IP Address", "port": "HTTP Port", "username": "Username", "password": "Password"},
         "data_description": {"name": "Descriptive name to identify this battery", "host": "IP address of the Sessy device on your local network", "port": "HTTP port (default 80)", "username": "Local username printed on the Sessy dongle", "password": "Local password printed on the Sessy dongle"}
       },
+      "battery_connection_zinvolt": {
+        "title": "Configure battery {battery_num} — Zinvolt Power",
+        "description": "Enter the Zinvolt app account credentials for battery {battery_num}.",
+        "data": {"name": "Name", "username": "Email", "password": "Password"},
+        "data_description": {"name": "Descriptive name to identify this battery", "username": "Email address used by the Zinvolt app", "password": "Password used by the Zinvolt app"}
+      },
       "battery_connection_indevolt": {
         "title": "Configure battery {battery_num} — Connection (Indevolt)",
         "description": "Enter the IP address of Indevolt battery {battery_num}. In the Indevolt app, enable the local API with the **HTTP** protocol (not HTTP Digest). Omnibattery controls the battery only in **Realtime** mode, which you select in the Indevolt app; it never changes the mode itself.",
@@ -775,6 +781,12 @@
         "description": "Update connection details for the Sessy battery {battery_num}. All other settings are preserved.",
         "data": {"name": "Name", "host": "IP Address", "port": "HTTP Port", "username": "Username", "password": "Password"},
         "data_description": {"name": "Descriptive name to identify this battery", "host": "IP address of the Sessy device on your local network", "port": "HTTP port (default 80)", "username": "Local username printed on the Sessy dongle", "password": "Local password printed on the Sessy dongle"}
+      },
+      "reconfigure_battery_zinvolt": {
+        "title": "Reconfigure battery {battery_num} — Zinvolt Power",
+        "description": "Update the Zinvolt app account credentials for battery {battery_num}.",
+        "data": {"name": "Name", "username": "Email", "password": "Password"},
+        "data_description": {"name": "Descriptive name to identify this battery", "username": "Email address used by the Zinvolt app", "password": "Password used by the Zinvolt app"}
       },
       "reconfigure_battery_indevolt": {
         "title": "Reconfigure battery {battery_num} — Connection (Indevolt)",
@@ -1554,6 +1566,12 @@
         "description": "Modify the connection details and local dongle credentials for the Sessy battery {battery_num}.",
         "data": {"name": "Name", "host": "IP Address", "port": "HTTP Port", "username": "Username", "password": "Password"},
         "data_description": {"name": "Descriptive name to identify this battery", "host": "IP address of the Sessy device on your local network", "port": "HTTP port (default 80)", "username": "Local username printed on the Sessy dongle", "password": "Local password printed on the Sessy dongle"}
+      },
+      "battery_connection_zinvolt": {
+        "title": "Configure battery {battery_num} — Zinvolt Power",
+        "description": "Modify the Zinvolt app account credentials for battery {battery_num}.",
+        "data": {"name": "Name", "username": "Email", "password": "Password"},
+        "data_description": {"name": "Descriptive name to identify this battery", "username": "Email address used by the Zinvolt app", "password": "Password used by the Zinvolt app"}
       },
       "battery_connection_indevolt": {
         "title": "Configure battery {battery_num} — Connection (Indevolt)",
@@ -2827,6 +2845,17 @@
       }
     },
     "select": {
+      "zinvolt_mode": {
+        "name": "Zinvolt Mode",
+        "state": {
+          "dynamic": "Dynamic",
+          "self_use": "Self-use",
+          "fast_discharge": "Fast discharge",
+          "fast_charge": "Fast charge",
+          "connected_solar_panels": "Connected solar panels",
+          "automatic": "Automatic"
+        }
+      },
       "force_mode": {
         "name": "Force Mode"
       },
