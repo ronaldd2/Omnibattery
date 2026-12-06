@@ -7,7 +7,7 @@ import uuid
 from typing import Any
 
 import voluptuous as vol
-from homeassistant.const import CONF_NAME, CONF_PASSWORD, CONF_USERNAME
+from homeassistant.const import CONF_NAME, CONF_PASSWORD, CONF_PORT, CONF_USERNAME
 from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers.selector import (
     TextSelector,
@@ -23,6 +23,16 @@ STEP_CONNECTION = "battery_connection_zinvolt"
 STEP_RECONFIGURE = "reconfigure_battery_zinvolt"
 
 _PASSWORD = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
+
+
+def repair_missing_cloud_ports(batteries: list[dict]) -> list[dict]:
+    """Restore the device-key field omitted by early Zinvolt discovery builds."""
+    return [
+        {**battery, CONF_PORT: 0}
+        if battery.get("brand") == "zinvolt" and CONF_PORT not in battery
+        else battery
+        for battery in batteries
+    ]
 
 
 async def _probe(email: str, password: str) -> list[dict[str, str]] | None:
@@ -79,6 +89,7 @@ async def _connection(flow, user_input: dict[str, Any] | None, ctx: SetupContext
                         "zinvolt_battery_id": battery["battery_id"],
                         "zinvolt_serial_number": battery["serial_number"],
                         "host": uuid.uuid4().hex,
+                        CONF_PORT: 0,
                     })
                 flow._discovered_batteries = pending + additional
                 return {
@@ -89,6 +100,7 @@ async def _connection(flow, user_input: dict[str, Any] | None, ctx: SetupContext
                     "zinvolt_battery_id": selected["battery_id"],
                     "zinvolt_serial_number": selected["serial_number"],
                     "host": current.get("host") if current else uuid.uuid4().hex,
+                    CONF_PORT: current.get(CONF_PORT, 0) if current else 0,
                 }
         else:
             errors["base"] = "cannot_connect"
@@ -137,6 +149,7 @@ async def _reconfigure(flow, user_input: dict[str, Any] | None, ctx: SetupContex
                 "zinvolt_battery_id": account["battery_id"],
                 "zinvolt_serial_number": account["serial_number"],
                 "host": current.get("host", uuid.uuid4().hex),
+                CONF_PORT: current.get(CONF_PORT, 0),
             }
         errors["base"] = "zinvolt_battery_missing" if batteries else "cannot_connect"
 

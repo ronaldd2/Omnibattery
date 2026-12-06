@@ -90,6 +90,7 @@ async def test_zinvolt_account_discovery_creates_separate_slots(flow_env, monkey
     assert [battery["zinvolt_battery_id"] for battery in batteries] == ["id-1", "id-2"]
     assert [battery["max_charge_power"] for battery in batteries] == [1000, 1500]
     assert batteries[0]["host"] != batteries[1]["host"]
+    assert [battery["port"] for battery in batteries] == [0, 0]
     assert steps.count("battery_limits") == 2
 
 
@@ -126,6 +127,7 @@ async def test_zinvolt_options_adds_discovered_battery_without_replacing_existin
     assert batteries[0]["host"] == "existing-host"
     assert batteries[0]["max_charge_power"] == 800
     assert batteries[1]["max_charge_power"] == 1500
+    assert [battery["port"] for battery in batteries] == [0, 0]
 
 
 # --------------------------------------------------------------------------- helpers

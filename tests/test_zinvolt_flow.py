@@ -42,6 +42,7 @@ async def test_discovers_all_and_queues_separate_battery_limits(monkeypatch):
 
     first = await zinvolt_flow._connection(flow, USER_INPUT, _context())
     assert first["zinvolt_battery_id"] == "id-1"
+    assert first["port"] == 0
     assert len(flow._discovered_batteries) == 1
     flow.battery_configs.append(first)
     flow.battery_index = 1
@@ -51,8 +52,24 @@ async def test_discovers_all_and_queues_separate_battery_limits(monkeypatch):
     assert second["zinvolt_battery_id"] == "id-2"
     assert second["zinvolt_serial_number"] == "serial-2"
     assert second["host"] != first["host"]
+    assert second["port"] == 0
     assert flow.config_data["num_batteries"] == 2
     assert not next_discovered_battery(flow)
+
+
+def test_repairs_saved_zinvolt_ports_without_changing_identity_or_other_brands():
+    batteries = [
+        {"brand": "zinvolt", "host": "host-1", "zinvolt_battery_id": "id-1"},
+        {"brand": "zinvolt", "host": "host-2", "port": 502},
+        {"brand": "zendure", "host": "host-3"},
+    ]
+
+    repaired = zinvolt_flow.repair_missing_cloud_ports(batteries)
+
+    assert repaired[0] == {**batteries[0], "port": 0}
+    assert repaired[1:] == batteries[1:]
+    assert "port" not in batteries[0]
+    assert zinvolt_flow.repair_missing_cloud_ports(repaired) == repaired
 
 
 @pytest.mark.asyncio

@@ -12571,6 +12571,15 @@ async def _async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, opened: li
     if normalized_forecast_data != dict(entry.data):
         hass.config_entries.async_update_entry(entry, data=normalized_forecast_data)
 
+    from .drivers.zinvolt_flow import repair_missing_cloud_ports
+
+    repaired_batteries = repair_missing_cloud_ports(entry.data["batteries"])
+    if repaired_batteries != entry.data["batteries"]:
+        hass.config_entries.async_update_entry(
+            entry, data={**entry.data, "batteries": repaired_batteries}
+        )
+        _LOGGER.warning("Restored missing port fields for Zinvolt cloud batteries")
+
     # Register the sidebar dashboard panel (once per HA instance, non-blocking).
     await _async_register_frontend_panel(hass, entry)
 

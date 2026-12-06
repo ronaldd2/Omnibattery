@@ -16,6 +16,10 @@ the order returned by the cloud. The integration supports at most ten batteries
 in total. Credential reconfiguration alone does not add new slots; use the
 battery options to discover additional devices.
 
+Early discovery builds omitted an internal `port` field and could fail at
+startup with `KeyError: 'port'`. Updated builds repair saved Zinvolt entries
+automatically on reload, preserving battery identities and settings.
+
 ## What it reports
 
 The driver reports state of charge, photovoltaic power and battery power estimated from the API's `power_socket_output`. Positive battery power means charging; negative means discharging. Inverter state is inferred from this power reading rather than reported by the device.
