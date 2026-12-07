@@ -46,12 +46,19 @@ In automatic mode, Omnibattery uses its requested charge/discharge watts and the
 
 - At 100% of the configured maximum, it selects `fast_charge` (CHARGED) or `fast_discharge` (PERFORMANCE). These modes use the device maximum as the active limit, just like self-use; the opposite limit is zero. Requested watts determine mode transitions, not the API power limits.
 - Below 90% of the maximum, it returns to `self_use`. In self-use, the active limit is 2000 W for charging or the device's maximum output for discharge (at most 2000 W); the other limit is zero. A reversal below the opposite maximum also returns to self-use.
-- A zero request clears both limits immediately. After approximately 60 seconds continuously at zero, polling selects `connected_solar_panels` (FEED). A nonzero request cancels the idle countdown.
+- After approximately 60 seconds continuously at zero, polling clears both limits and selects `connected_solar_panels` (FEED). Until then the previous limits and mode remain active, so the battery can continue charging or discharging. A nonzero request cancels the idle countdown.
 - In FEED, requests up to and including 30 W keep both limits zero. A request above 30 W returns to self-use, or selects a forced mode if it reaches the configured maximum.
+
+Nonzero automatic mode changes require the requested target mode to remain unchanged
+for 90 seconds. Limits remain zero while FEED is active or while an opposite
+forced mode is active. The transition happens on a subsequent poll; manual mode
+selection and explicit standby are not delayed. Cloud mode readback can
+lag, so a successful mode write is not retried for 90 seconds unless the target
+changes. Mode changes made outside Omnibattery may be overridden in automatic mode.
 
 The idle transition is performed on the next poll after the delay; it cannot run while Home Assistant or the cloud is unavailable. The device's locked output limit is respected. Clearing both limits does not guarantee that the device stops solar output in every mode.
 
-In manual mode, Omnibattery does not change the selected mode. It sets the active limit to the device maximum on every nonzero request and clears both limits at zero. Select a compatible mode: a limit does not force the device to charge or discharge in every mode. Mode and limits may also be changed outside Omnibattery and are refreshed from the cloud.
+In manual mode, Omnibattery does not change the selected mode. It sets the active limit to the device maximum on every nonzero request and clears both limits immediately at zero. Selecting a manual mode while an automatic zero request is pending also clears the limits immediately. Select a compatible mode: a limit does not force the device to charge or discharge in every mode. Mode and limits may also be changed outside Omnibattery and are refreshed from the cloud.
 
 These rules apply to manual and scheduled commands as well as ordinary control. Requested watts remain visible in Omnibattery but can differ from the API limits. The device may move more power than requested or configured: Omnibattery's battery, system, grid-import and phase power limits cannot reliably constrain it. Fleet allocation may also cause cross-charging with another battery. Use only for supervised testing.
 

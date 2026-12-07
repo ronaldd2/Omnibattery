@@ -2112,6 +2112,15 @@
       "battery_power": {
         "name": "Batterijvermogen"
       },
+      "pv_power": {
+        "name": "Zonnevermogen"
+      },
+      "power_setpoint": {
+        "name": "Vermogenssetpoint"
+      },
+      "max_output": {
+        "name": "Maximaal uitgangsvermogen"
+      },
       "max_charge_power": {
         "name": "Max. Laadvermogen"
       },

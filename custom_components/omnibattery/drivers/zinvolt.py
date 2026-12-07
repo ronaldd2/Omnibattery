@@ -37,6 +37,7 @@ _MAX_CHARGE_POWER_W = 2000
 _MAX_DISCHARGE_POWER_W = 2000
 _AUTO_MODE = 5
 _IDLE_DELAY_S = 60.0
+_MODE_STABILITY_S = 90.0
 _WAKE_POWER_W = 30
 
 _SELECT_MODES = {
@@ -125,6 +126,9 @@ class ZinvoltCloudDriver(BatteryDriver):
         self._clock = time.monotonic
         self._observed_mode: Optional[SmartMode] = None
         self._target_mode: Optional[SmartMode] = None
+        self._pending_mode: Optional[SmartMode] = None
+        self._pending_mode_since: Optional[float] = None
+        self._mode_written_at: Optional[float] = None
         max_charge_power_w = max(0, min(int(max_charge_power_w), _MAX_CHARGE_POWER_W))
         max_discharge_power_w = max(0, min(int(max_discharge_power_w), _MAX_DISCHARGE_POWER_W))
         self._charge_threshold = max_charge_power_w
@@ -284,6 +288,9 @@ class ZinvoltCloudDriver(BatteryDriver):
         self._idle_since = None
         self._observed_mode = None
         self._target_mode = None
+        self._pending_mode = None
+        self._pending_mode_since = None
+        self._mode_written_at = None
         await self._client.close()
 
     def set_shutting_down(self, value: bool) -> None:
@@ -291,6 +298,8 @@ class ZinvoltCloudDriver(BatteryDriver):
 
     def _remember_state(self, mode: SmartMode, settings: GlobalSettings) -> None:
         self._observed_mode = mode
+        if mode == self._target_mode:
+            self._mode_written_at = None
         self._output_limit = (
             _MAX_DISCHARGE_POWER_W
             if settings.max_output_unlocked
@@ -320,6 +329,22 @@ class ZinvoltCloudDriver(BatteryDriver):
             return SmartMode.SELF_USE
         return mode
 
+    def _stable_automatic_target(self, request: int) -> Optional[SmartMode]:
+        target = self._automatic_target(request)
+        current = self._target_mode or self._observed_mode
+        if request == 0 or target == current:
+            self._pending_mode = None
+            self._pending_mode_since = None
+            return target
+        if target != self._pending_mode:
+            self._pending_mode = target
+            self._pending_mode_since = self._clock()
+        if self._pending_mode_since is not None and (
+            self._clock() - self._pending_mode_since >= _MODE_STABILITY_S
+        ):
+            return target
+        return current
+
     async def read_telemetry(self, keys: Optional[list[str]] = None) -> TelemetrySnapshot:
         try:
             async with self._lock:
@@ -333,6 +358,13 @@ class ZinvoltCloudDriver(BatteryDriver):
                     and self._clock() - self._idle_since >= _IDLE_DELAY_S
                 ):
                     await self._apply_setpoint_locked(0, read_back=False)
+                elif (
+                    self._automatic_mode
+                    and not self._shutting_down
+                    and self._pending_mode is not None
+                    and self._last_request
+                ):
+                    await self._apply_setpoint_locked(self._last_request, read_back=False)
         except (ZinvoltAuthenticationError, ZinvoltError) as err:
             self._connected = False
             _LOGGER.warning("Unable to refresh Zinvolt battery status: %s", err)
@@ -409,18 +441,44 @@ class ZinvoltCloudDriver(BatteryDriver):
             return await self._apply_setpoint_locked(net_power_w, read_back=read_back)
 
     async def _apply_setpoint_locked(
-        self, net_power_w: int, *, read_back: bool
+        self, net_power_w: int, *, read_back: bool, immediate_stop: bool = False
     ) -> SetpointResult:
         if net_power_w != 0 or self._last_request != 0:
             self._idle_since = None
         self._last_request = net_power_w
         try:
+            if net_power_w == 0 and self._automatic_mode:
+                if self._idle_since is None:
+                    self._idle_since = self._clock()
+                self._pending_mode = None
+                self._pending_mode_since = None
+                if not immediate_stop and self._clock() - self._idle_since < _IDLE_DELAY_S:
+                    if self._last_control is None:
+                        state = await self._client.get_battery_status(self._battery_id)
+                        self._remember_state(state.smart_mode, state.global_settings)
+                    assert self._last_control is not None
+                    charge, output = self._last_control
+                    if charge and output:
+                        _LOGGER.warning("Zinvolt idle is pending with both power limits active")
+                        return SetpointResult(False, 0, False, failure_reason="idle_pending")
+                    retained = charge if charge else -output
+                    return SetpointResult(True, retained, False)
             if net_power_w < 0 and self._output_limit is None:
                 state = await self._client.get_battery_status(self._battery_id)
                 self._remember_state(state.smart_mode, state.global_settings)
-            mode = self._automatic_target(net_power_w) if self._automatic_mode else None
+            if net_power_w < 0 and not self._output_limit:
+                _LOGGER.warning("Zinvolt discharge is unavailable: maximum output is zero")
+                return SetpointResult(False, 0, False, failure_reason="discharge_unavailable")
+            mode = (
+                self._stable_automatic_target(net_power_w)
+                if self._automatic_mode and not immediate_stop else None
+            )
             if net_power_w == 0 or (
-                self._automatic_mode and mode == SmartMode.FEED
+                self._automatic_mode and (
+                    mode in (None, SmartMode.FEED)
+                    or (mode == SmartMode.CHARGED and net_power_w < 0)
+                    or (mode == SmartMode.PERFORMANCE and net_power_w > 0)
+                )
             ):
                 applied = 0
                 desired = (0, 0)
@@ -428,13 +486,19 @@ class ZinvoltCloudDriver(BatteryDriver):
                 applied = _MAX_CHARGE_POWER_W
                 desired = (applied, 0)
             else:
-                if not self._output_limit:
-                    _LOGGER.warning("Zinvolt discharge is unavailable: maximum output is zero")
-                    return SetpointResult(False, 0, False, failure_reason="discharge_unavailable")
+                assert self._output_limit is not None
                 applied = -self._output_limit
                 desired = (0, -applied)
 
-            if self._automatic_mode and mode is not None and mode != self._observed_mode:
+            retry_due = (
+                self._mode_written_at is None
+                or self._clock() - self._mode_written_at >= _MODE_STABILITY_S
+            )
+            if (
+                self._automatic_mode and mode is not None
+                and mode != self._observed_mode
+                and (mode != self._target_mode or retry_due)
+            ):
                 if self._last_control != (0, 0):
                     self._last_control = None
                     await self._client.set_max_charge_power(self._battery_id, 0)
@@ -443,6 +507,7 @@ class ZinvoltCloudDriver(BatteryDriver):
                 await self._client.set_smart_mode(self._battery_id, mode)
                 self._observed_mode = mode
                 self._target_mode = mode
+                self._mode_written_at = self._clock()
             if desired != self._last_control:
                 self._last_control = None
                 if applied > 0:
@@ -454,8 +519,11 @@ class ZinvoltCloudDriver(BatteryDriver):
                 self._last_control = desired
             if net_power_w == 0 and self._idle_since is None:
                 self._idle_since = self._clock()
-            if self._automatic_mode:
+            if self._automatic_mode and not immediate_stop:
                 self._target_mode = mode
+                if mode == self._pending_mode:
+                    self._pending_mode = None
+                    self._pending_mode_since = None
             confirmed = False
             if read_back:
                 try:
@@ -489,15 +557,22 @@ class ZinvoltCloudDriver(BatteryDriver):
                         previous_mode = self._automatic_mode
                         previous_target = self._target_mode
                         previous_idle = self._idle_since
+                        previous_pending = self._pending_mode, self._pending_mode_since
+                        previous_written_at = self._mode_written_at
                         self._automatic_mode = True
                         self._target_mode = None
                         self._idle_since = None
+                        self._pending_mode = None
+                        self._pending_mode_since = None
+                        self._mode_written_at = None
                         if self._last_request is not None:
                             result = await self._apply_setpoint_locked(self._last_request, read_back=False)
                             if not result.ok:
                                 self._automatic_mode = previous_mode
                                 self._target_mode = previous_target
                                 self._idle_since = previous_idle
+                                self._pending_mode, self._pending_mode_since = previous_pending
+                                self._mode_written_at = previous_written_at
                                 return False
                         if self._persist is not None:
                             self._persist("zinvolt_automatic_mode", True)
@@ -506,11 +581,20 @@ class ZinvoltCloudDriver(BatteryDriver):
                     if mode is None:
                         _LOGGER.warning("Invalid Zinvolt mode selection: %s", value)
                         return False
+                    if self._automatic_mode and self._last_request == 0 and self._idle_since is not None:
+                        result = await self._apply_setpoint_locked(
+                            0, read_back=False, immediate_stop=True
+                        )
+                        if not result.ok:
+                            return False
                     self._last_control = None
                     await self._client.set_smart_mode(self._battery_id, mode)
                     self._automatic_mode = False
                     self._target_mode = None
                     self._idle_since = None
+                    self._pending_mode = None
+                    self._pending_mode_since = None
+                    self._mode_written_at = None
                     self._observed_mode = mode
                     if self._persist is not None:
                         self._persist("zinvolt_automatic_mode", False)
@@ -541,6 +625,7 @@ class ZinvoltCloudDriver(BatteryDriver):
         current = charge if charge else -output
         if self._automatic_mode and (
             self._last_request != current
+            or self._pending_mode is not None
             or (
                 self._last_request is not None
                 and self._automatic_target(self._last_request) != self._observed_mode
@@ -564,7 +649,12 @@ class ZinvoltCloudDriver(BatteryDriver):
         return False
 
     async def standby(self) -> bool:
-        return (await self.apply_setpoint(0, read_back=False)).ok
+        if not self._connected:
+            return False
+        async with self._lock:
+            return (await self._apply_setpoint_locked(
+                0, read_back=False, immediate_stop=True
+            )).ok
 
     async def set_rs485_control(self, enable: bool) -> bool:
         return False

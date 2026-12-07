@@ -2117,6 +2117,15 @@
       "battery_power": {
         "name": "Battery Power"
       },
+      "pv_power": {
+        "name": "PV Power"
+      },
+      "power_setpoint": {
+        "name": "Power Setpoint"
+      },
+      "max_output": {
+        "name": "Max Output Power"
+      },
       "max_charge_power": {
         "name": "Max Charge Power"
       },
