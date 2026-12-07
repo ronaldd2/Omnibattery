@@ -44,7 +44,7 @@ data:
 
 In automatic mode, Omnibattery uses its requested charge/discharge watts and the battery's configured per-direction maximum:
 
-- At 100% of the configured maximum, it selects `fast_charge` (CHARGED) or `fast_discharge` (PERFORMANCE), sending the requested watts as the active limit.
+- At 100% of the configured maximum, it selects `fast_charge` (CHARGED) or `fast_discharge` (PERFORMANCE). These modes use the device maximum as the active limit, just like self-use; the opposite limit is zero. Requested watts determine mode transitions, not the API power limits.
 - Below 90% of the maximum, it returns to `self_use`. In self-use, the active limit is 2000 W for charging or the device's maximum output for discharge (at most 2000 W); the other limit is zero. A reversal below the opposite maximum also returns to self-use.
 - A zero request clears both limits immediately. After approximately 60 seconds continuously at zero, polling selects `connected_solar_panels` (FEED). A nonzero request cancels the idle countdown.
 - In FEED, requests up to and including 30 W keep both limits zero. A request above 30 W returns to self-use, or selects a forced mode if it reaches the configured maximum.

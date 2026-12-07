@@ -339,11 +339,11 @@ async def test_automatic_force_threshold_and_hysteresis(sign, forced, limit_meth
     driver._client.set_smart_mode.assert_not_awaited()
 
     await driver.apply_setpoint(sign * 1000, read_back=False)
-    limit.assert_awaited_with("battery-id", 1000)
+    limit.assert_awaited_with("battery-id", 2000)
     driver._client.set_smart_mode.assert_awaited_with("battery-id", forced)
 
     await driver.apply_setpoint(sign * 900, read_back=False)
-    limit.assert_awaited_with("battery-id", 900)
+    limit.assert_awaited_with("battery-id", 2000)
     assert driver._client.set_smart_mode.await_count == 1
 
     await driver.apply_setpoint(sign * 899, read_back=False)
@@ -451,9 +451,9 @@ async def test_live_configured_maximum_sets_force_threshold():
 
     result = await driver.apply_setpoint(800, read_back=False)
 
-    assert result.net_power_w == 800
+    assert result.net_power_w == 2000
     driver._client.set_smart_mode.assert_awaited_once_with("battery-id", SmartMode.CHARGED)
-    assert driver.net_power_from_data({}) == 800
+    assert driver.net_power_from_data({}) is None
     driver.reconcile({}, reason="poll", state=ReconcileState(2000, 2000, 1000, 900))
     assert driver.net_power_from_data({}) is None
     await driver.apply_setpoint(800, read_back=False)
@@ -478,6 +478,10 @@ async def test_auto_direction_reversal_respects_locked_output():
     await driver.apply_setpoint(-950, read_back=False)
 
     driver._client.set_smart_mode.assert_awaited_with("battery-id", SmartMode.SELF_USE)
+    driver._client.set_max_output.assert_awaited_with("battery-id", 600)
+    result = await driver.apply_setpoint(-1000, read_back=False)
+    assert result.net_power_w == -600
+    driver._client.set_smart_mode.assert_awaited_with("battery-id", SmartMode.PERFORMANCE)
     driver._client.set_max_output.assert_awaited_with("battery-id", 600)
 
 

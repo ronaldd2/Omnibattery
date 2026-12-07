@@ -425,21 +425,13 @@ class ZinvoltCloudDriver(BatteryDriver):
                 applied = 0
                 desired = (0, 0)
             elif net_power_w > 0:
-                applied = (
-                    min(net_power_w, _MAX_CHARGE_POWER_W)
-                    if self._automatic_mode and mode == SmartMode.CHARGED
-                    else _MAX_CHARGE_POWER_W
-                )
+                applied = _MAX_CHARGE_POWER_W
                 desired = (applied, 0)
             else:
                 if not self._output_limit:
                     _LOGGER.warning("Zinvolt discharge is unavailable: maximum output is zero")
                     return SetpointResult(False, 0, False, failure_reason="discharge_unavailable")
-                applied = -(
-                    min(-net_power_w, self._output_limit)
-                    if self._automatic_mode and mode == SmartMode.PERFORMANCE
-                    else self._output_limit
-                )
+                applied = -self._output_limit
                 desired = (0, -applied)
 
             if self._automatic_mode and mode is not None and mode != self._observed_mode:
